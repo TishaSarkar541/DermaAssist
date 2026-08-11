@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DermaAssist AI – Clinical Decision Support Platform</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons CDN -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col justify-between selection:bg-indigo-500 selection:text-white">
+
+    <!-- HEADER / NAVIGATION BAR -->
+    <header class="border-b border-slate-800 bg-slate-900/50 backdrop-blur-md sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <div class="bg-indigo-600 p-2.5 rounded-xl shadow-lg shadow-indigo-500/20">
+                    <i class="fa-solid fa-stethoscope text-xl text-white"></i>
+                </div>
+                <div>
+                    <h1 class="text-xl font-bold tracking-tight text-white flex items-center gap-2">
+                        DermaAssist <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">v1.1 Pro</span>
+                    </h1>
+                    <p class="text-xs text-slate-400">Deep Learning Dermatology Screening Platform</p>
+                </div>
+            </div>
+            <div class="flex items-center space-x-4">
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> Model: PyTorch ResNet-18
+                </span>
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+                    <i class="fa-solid fa-database text-[10px]"></i> HAM10000 Dataset
+                </span>
+            </div>
+        </div>
+    </header>
+
+    <!-- MAIN DASHBOARD CONTENT -->
+    <main class="max-w-7xl mx-auto px-6 py-8 flex-grow w-full">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            
+            <!-- LEFT PANEL: IMAGE UPLOAD & PREVIEW -->
+            <div class="lg:col-span-5 space-y-6">
+                <div class="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 backdrop-blur-xl shadow-xl">
+                    <div class="flex items-center justify-between mb-4">
+                        <h2 class="text-base font-semibold text-white flex items-center gap-2">
+                            <i class="fa-solid fa-cloud-arrow-up text-indigo-400"></i> Lesion Image Input
+                        </h2>
+                        <i class="fa-solid fa-circle-info text-slate-500 hover:text-slate-300 cursor-pointer text-sm" title="Upload a high-resolution close-up dermatoscopic image for optimal inference."></i>
+                    </div>
+
+                    <!-- DROPZONE CONTAINER -->
+                    <div id="dropzone" class="border-2 border-dashed border-slate-700 hover:border-indigo-500/50 rounded-xl p-8 text-center cursor-pointer transition-all bg-slate-950/40 hover:bg-slate-900/80 group">
+                        <input type="file" id="file-input" accept="image/*" class="hidden">
+                        
+                        <!-- DEFAULT STATE -->
+                        <div id="upload-prompt" class="space-y-3">
+                            <div class="w-14 h-14 bg-slate-800 group-hover:bg-indigo-600/20 rounded-full flex items-center justify-center mx-auto transition-colors">
+                                <i class="fa-solid fa-image text-2xl text-slate-400 group-hover:text-indigo-400 transition-colors"></i>
+                            </div>
+                            <div>
+                                <p class="text-sm font-medium text-slate-200">Click to upload or drag & drop</p>
+                                <p class="text-xs text-slate-500 mt-1">Supports JPEG, PNG, or WEBP dermatoscopic captures</p>
+                            </div>
+                        </div>
+
+                        <!-- PREVIEW STATE -->
+                        <div id="preview-container" class="hidden space-y-4">
+                            <div class="relative max-h-64 rounded-lg overflow-hidden border border-slate-700 mx-auto">
+                                <img id="image-preview" src="#" alt="Selected Lesion Preview" class="w-full object-cover max-h-64">
+                            </div>
+                            <div class="flex items-center justify-between text-xs text-slate-400 px-1">
+                                <span id="file-name" class="truncate max-w-[200px]">filename.jpg</span>
+                                <span id="file-size">0.0 KB</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ACTION BUTTON -->
+                    <button id="analyze-btn" disabled class="mt-6 w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-600 disabled:cursor-not-allowed text-white font-semibold text-sm rounded-xl shadow-lg shadow-indigo-600/20 transition-all flex items-center justify-center space-x-2">
+                        <i class="fa-solid fa-microscope"></i>
+                        <span>Execute Deep Learning Analysis</span>
+                    </button>
+                </div>
+
+                <!-- SUPPORTED CATEGORIES CARD -->
+                <div class="bg-slate-900/40 border border-slate-800/80 rounded-2xl p-5 text-xs text-slate-400 space-y-2">
+                    <p class="font-semibold text-slate-300 flex items-center gap-1.5">
+                        <i class="fa-solid fa-layer-group text-indigo-400"></i> Supported Diagnostic Categories:
+                    </p>
+                    <p class="leading-relaxed">
+                        Actinic Keratoses (akiec), Basal Cell Carcinoma (bcc), Benign Keratosis (bkl), Dermatofibroma (df), Melanoma (mel), Melanocytic Nevi (nv), Vascular Lesions (vasc).
+                    </p>
+                </div>
+            </div>
+
+            <!-- RIGHT PANEL: PREDICTION RESULTS & AI CLINICAL AGENT -->
+            <div class="lg:col-span-7 space-y-6">
+                
+                <!-- INITIAL PLACEHOLDER STATE -->
+                <div id="results-placeholder" class="bg-slate-900/30 border border-slate-800/60 rounded-2xl p-12 text-center flex flex-col items-center justify-center min-h-[420px]">
+                    <div class="w-16 h-16 bg-slate-800/50 rounded-full flex items-center justify-center mb-4 text-slate-600">
+                        <i class="fa-solid fa-chart-pie text-2xl"></i>
+                    </div>
+                    <h3 class="text-base font-medium text-slate-300 mb-1">Awaiting Lesion Image Input</h3>
+                    <p class="text-xs text-slate-500 max-w-sm">Upload a skin lesion image on the left and execute analysis to view PyTorch ResNet-18 probabilities and Gemini AI agent insights.</p>
+                </div>
+
+                <!-- RESULTS CONTAINER (HIDDEN INITIALLY) -->
+                <div id="results-container" class="hidden space-y-6">
+                    
+                    <!-- TOP PREDICTION CARD -->
+                    <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 backdrop-blur-xl shadow-xl space-y-4">
+                        <div class="flex items-start justify-between">
+                            <div>
+                                <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Top Predicted Class</span>
+                                <h2 id="predicted-label" class="text-2xl font-bold text-white mt-0.5">--</h2>
+                            </div>
+                            <div id="confidence-badge" class="px-3 py-1.5 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-bold text-sm flex items-center gap-1.5">
+                                <i class="fa-solid fa-circle-check text-xs"></i> <span id="confidence-val">0.0%</span> Confidence
+                            </div>
+                        </div>
+
+                        <!-- DISCLAIMER BANNER -->
+                        <div class="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl text-xs text-amber-300/90 flex items-start gap-2.5">
+                            <i class="fa-solid fa-triangle-exclamation text-amber-400 text-sm mt-0.5"></i>
+                            <p id="disclaimer-text">DermaAssist is an AI educational screening prototype and is NOT intended to provide medical diagnosis. Always consult a certified dermatologist.</p>
+                        </div>
+                    </div>
+
+                    <!-- PROBABILITY DISTRIBUTION CHART -->
+                    <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 backdrop-blur-xl shadow-xl space-y-4">
+                        <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-2">
+                            <i class="fa-solid fa-chart-bar text-indigo-400"></i> Softmax Output Probability Distribution
+                        </h3>
+                        <div class="h-56 relative w-full">
+                            <canvas id="probability-chart"></canvas>
+                        </div>
+                    </div>
+
+                    <!-- AI CLINICAL AGENT CONSULTATION CARD -->
+                    <div class="bg-gradient-to-r from-slate-900 via-slate-900 to-indigo-950/60 border border-indigo-500/30 rounded-2xl p-6 backdrop-blur-xl shadow-xl space-y-4">
+                        <div class="flex items-center space-x-3">
+                            <div class="bg-indigo-600/20 p-2.5 rounded-xl text-indigo-400 border border-indigo-500/30">
+                                <i class="fa-solid fa-robot text-xl"></i>
+                            </div>
+                            <div>
+                                <h3 class="text-sm font-semibold text-white flex items-center gap-2">
+                                    AI Diagnostic Agent Consult <span class="text-[10px] px-2 py-0.2 bg-indigo-500/20 text-indigo-300 rounded-md border border-indigo-500/30">Gemini 2.5 Flash</span>
+                                </h3>
+                                <p class="text-xs text-slate-400">Combine computer vision findings with patient symptoms</p>
+                            </div>
+                        </div>
+
+                        <!-- SYMPTOM INPUT -->
+                        <div class="space-y-1.5">
+                            <label for="agent-symptoms" class="block text-xs font-medium text-slate-300">
+                                Add Clinical Symptoms or Patient History (Optional):
+                            </label>
+                            <textarea id="agent-symptoms" rows="2" class="w-full bg-slate-950 border border-slate-700/80 rounded-xl p-3 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition-colors" placeholder="e.g., Lesion has been itching and growing slightly over the past 3 weeks..."></textarea>
+                        </div>
+
+                        <!-- CONSULT BUTTON -->
+                        <button id="run-agent-btn" class="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs rounded-xl shadow-md transition-all flex items-center justify-center space-x-2">
+                            <i class="fa-solid fa-brain"></i>
+                            <span>Generate AI Diagnostic Analysis</span>
+                        </button>
+
+                        <!-- AGENT ANALYSIS OUTPUT BOX -->
+                        <div id="agent-output-box" class="hidden mt-3 p-4 bg-slate-950/90 border border-indigo-500/20 rounded-xl text-xs text-slate-300 leading-relaxed space-y-2">
+                            <span class="font-semibold text-indigo-400 flex items-center gap-1.5 mb-1 text-xs">
+                                <i class="fa-solid fa-user-doctor"></i> Agent Synthesis:
+                            </span>
+                            <div id="agent-text" class="whitespace-pre-line text-slate-300"></div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- FOOTER -->
+    <footer class="border-t border-slate-800 bg-slate-900/30 py-4 text-center text-xs text-slate-500">
+        <div class="max-w-7xl mx-auto px-6 flex items-center justify-between">
+            <p>© 2026 DermaAssist AI Project. Educational Medical Screening Prototype.</p>
+            <p class="text-slate-600">Built with PyTorch • FastAPI • Tailwind CSS • Gemini API</p>
+        </div>
+    </footer>
+
+    <!-- JAVASCRIPT APP LOGIC -->
+    <script>
+        // DOM Elements
+        const dropzone = document.getElementById('dropzone');
+        const fileInput = document.getElementById('file-input');
+        const uploadPrompt = document.getElementById('upload-prompt');
+        const previewContainer = document.getElementById('preview-container');
+        const imagePreview = document.getElementById('image-preview');
+        const fileName = document.getElementById('file-name');
+        const fileSize = document.getElementById('file-size');
+        const analyzeBtn = document.getElementById('analyze-btn');
+
+        const resultsPlaceholder = document.getElementById('results-placeholder');
+        const resultsContainer = document.getElementById('results-container');
+        const predictedLabel = document.getElementById('predicted-label');
+        const confidenceVal = document.getElementById('confidence-val');
+        const disclaimerText = document.getElementById('disclaimer-text');
+
+        const runAgentBtn = document.getElementById('run-agent-btn');
+        const agentSymptoms = document.getElementById('agent-symptoms');
+        const agentOutputBox = document.getElementById('agent-output-box');
+        const agentText = document.getElementById('agent-text');
+
+        let selectedFile = null;
+        let chartInstance = null;
+
+        // Dropzone Interaction Handlers
+        dropzone.addEventListener('click', () => fileInput.click());
+
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropzone.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                dropzone.classList.add('border-indigo-500', 'bg-slate-900');
+            }, false);
+        });
+
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropzone.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                dropzone.classList.remove('border-indigo-500', 'bg-slate-900');
+            }, false);
+        });
+
+        dropzone.addEventListener('drop', (e) => {
+            const dt = e.dataTransfer;
+            const files = dt.files;
+            if (files.length > 0) handleFile(files[0]);
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) handleFile(e.target.files[0]);
+        });
+
+        function handleFile(file) {
+            if (!file.type.startsWith('image/')) {
+                alert('Please upload a valid image file (JPEG, PNG).');
+                return;
+            }
+
+            selectedFile = file;
+            fileName.textContent = file.name;
+            fileSize.textContent = (file.size / 1024).toFixed(1) + ' KB';
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                imagePreview.src = e.target.result;
+                uploadPrompt.classList.add('hidden');
+                previewContainer.classList.remove('hidden');
+                analyzeBtn.disabled = false;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // Execute Image Classification API Request
+        analyzeBtn.addEventListener('click', async () => {
+            if (!selectedFile) return;
+
+            analyzeBtn.disabled = true;
+            analyzeBtn.innerHTML = '<i class="fa-solid fa-spinner animate-spin"></i> <span>Running PyTorch Model...</span>';
+
+            const formData = new FormData();
+            formData.append('file', selectedFile);
+
+            try {
+                const response = await fetch('/predict', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    const err = await response.json();
+                    throw new Error(err.detail || 'Inference failed');
+                }
+
+                const data = await response.json();
+                displayResults(data);
+
+            } catch (err) {
+                alert('Error processing image: ' + err.message);
+            } finally {
+                analyzeBtn.disabled = false;
+                analyzeBtn.innerHTML = '<i class="fa-solid fa-microscope"></i> <span>Execute Deep Learning Analysis</span>';
+            }
+        });
+
+        // Display Inference Results and Chart
+        function displayResults(data) {
+            resultsPlaceholder.classList.add('hidden');
+            resultsContainer.classList.remove('hidden');
+
+            predictedLabel.textContent = data.prediction;
+            confidenceVal.textContent = (data.confidence * 100).toFixed(1) + '%';
+            if (data.disclaimer) disclaimerText.textContent = data.disclaimer;
+
+            // Reset Agent Output
+            agentOutputBox.classList.add('hidden');
+            agentText.innerHTML = '';
+
+            // Render Chart
+            renderChart(data.all_probabilities);
+        }
+
+        // Chart.js Horizontal Bar Rendering
+        function renderChart(probabilities) {
+            const labels = Object.keys(probabilities);
+            const values = Object.values(probabilities).map(v => (v * 100).toFixed(1));
+
+            const ctx = document.getElementById('probability-chart').getContext('2d');
+
+            if (chartInstance) {
+                chartInstance.destroy();
+            }
+
+            chartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Probability (%)',
+                        data: values,
+                        backgroundColor: values.map(v => v > 50 ? '#6366f1' : '#334155'),
+                        borderColor: values.map(v => v > 50 ? '#818cf8' : '#475569'),
+                        borderWidth: 1,
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: (ctx) => ` Probability: ${ctx.raw}%`
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            beginAtZero: true,
+                            max: 100,
+                            grid: { color: '#1e293b' },
+                            ticks: { color: '#94a3b8', font: { size: 10 } }
+                        },
+                        y: {
+                            grid: { display: false },
+                            ticks: { color: '#cbd5e1', font: { size: 11, weight: 'bold' } }
+                        }
+                    }
+                }
+            });
+        }
+
+        // AI Agent Consultation Request
+        runAgentBtn.addEventListener('click', async () => {
+            const currentPrediction = predictedLabel.textContent;
+            if (!currentPrediction || currentPrediction === '--') return;
+
+            runAgentBtn.disabled = true;
+            runAgentBtn.innerHTML = '<i class="fa-solid fa-spinner animate-spin"></i> <span>Consulting Gemini AI Agent...</span>';
+
+            try {
+                const response = await fetch('/agent-consult', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        predicted_class: currentPrediction,
+                        confidence: parseFloat(confidenceVal.textContent) / 100 || 0.85,
+                        user_symptomatic_notes: agentSymptoms.value.trim() || "No additional symptoms reported."
+                    })
+                });
+
+                if (!response.ok) {
+                    const err = await response.json();
+                    throw new Error(err.detail || 'Agent consult failed');
+                }
+
+                const data = await response.json();
+                agentText.innerHTML = data.agent_analysis;
+                agentOutputBox.classList.remove('hidden');
+
+            } catch (err) {
+                alert('Agent consultation error: ' + err.message);
+            } finally {
+                runAgentBtn.disabled = false;
+                runAgentBtn.innerHTML = '<i class="fa-solid fa-brain"></i> <span>Generate AI Diagnostic Analysis</span>';
+            }
+        });
+    </script>
+</body>
+</html>
