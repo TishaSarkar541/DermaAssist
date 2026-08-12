@@ -1,29 +1,26 @@
 import os
-from fastapi import FastAPI, File, UploadFile, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
+import io
+import base64
+from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from typing import Dict, Optional
+from PIL import Image
 
-from app.preprocessing import preprocess_image
-from app.model import derma_model
+# Import model inference helper
+from app.model import predict_lesion_image
 
-# Import Google GenAI library if available
+# Google GenAI SDK import setup
 try:
     from google import genai
     HAS_GENAI = True
 except ImportError:
     HAS_GENAI = False
 
-# 1. INITIALIZE FASTAPI APP
-app = FastAPI(
-    title="DermaAssist API & Clinical AI Agent",
-    description="AI-Powered Dermatology Screening Assistant built using PyTorch, FastAPI, and Gemini.",
-    version="1.1.0"
-)
+app = FastAPI(title="DermaAssist AI", version="1.1.0")
 
-# 2. CONFIGURE CORS
+# Enable CORS for frontend requests
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -32,41 +29,53 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# 3. MOUNT STATIC FILES FOR FRONTEND
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-STATIC_DIR = os.path.join(BASE_DIR, "static")
+# Mount static files directory if present
+if os.path.exists("app/static"):
+    app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
-if os.path.exists(STATIC_DIR):
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-
-# 4. RESPONSE & REQUEST SCHEMAS
-class PredictionResponse(BaseModel):
-    prediction: str
-    confidence: float
-    class_id: int
-    all_probabilities: Dict[str, float]
-    disclaimer: str
 
 class AgentConsultRequest(BaseModel):
     predicted_class: str
     confidence: float
-    user_symptomatic_notes: Optional[str] = "No additional symptoms reported."
+    user_symptomatic_notes: str = ""
 
-class AgentConsultResponse(BaseModel):
-    agent_analysis: str
 
-# 5. SERVE FRONTEND AT ROOT URL
-@app.get("/")
-def read_root():
-    index_path = os.path.join(STATIC_DIR, "index.html")
+@app.get("/", response_class=HTMLResponse)
+async def serve_index():
+    index_path = os.path.join("app", "static", "index.html")
     if os.path.exists(index_path):
-        return FileResponse(index_path)
-    return {"message": "DermaAssist API online. Use /docs for API testing."}
+        with open(index_path, "r", encoding="utf-8") as f:
+            return HTMLResponse(content=f.read())
+    return HTMLResponse(content="<h1>DermaAssist AI API is running.</h1>")
 
-# 6. PREDICTION ENDPOINT
-@app.post("/predict", response_model=PredictionResponse)
+
+@app.post("/predict")
+async def predict(file: UploadFile = File(...)):
+    try:
+        # Read image bytes
+        contents = await file.read()
+        image = Image.open(io.BytesIO(contents)).convert("RGB")
+        
+        # Perform model prediction
+        predicted_class, confidence, probabilities = predict_lesion_image(image)
+        
+        # Return properly serialized JSON types
+        return JSONResponse(status_code=200, content={
+            "status": "success",
+            "predicted_class": str(predicted_class),
+            "confidence": float(confidence),
+            "probabilities": {str(k): float(v) for k, v in probabilities.items()}
+        })
+    except Exception as e:
+        return JSONResponse(
+            status_code=500,
+            content={"status": "error", "message": f"Error processing image: {str(e)}"}
+        )
+
+
+@app.post("/agent-consult")
 async def agent_consult(req: AgentConsultRequest):
-    api_key = os.getenv("GEMINI_API_KEY", "")
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
 
     prompt = f"""
     You are an expert AI Dermatology Clinical Assistant operating within an educational screening context.
@@ -94,8 +103,17 @@ async def agent_consult(req: AgentConsultRequest):
                 model="gemini-flash-latest",
                 contents=prompt
             )
-            return {"status": "success", "clinical_summary": response.text}
+            return JSONResponse(status_code=200, content={
+                "status": "success",
+                "clinical_summary": str(response.text)
+            })
         else:
-            raise HTTPException(status_code=500, detail="Gemini API key is not configured properly.")
+            return JSONResponse(
+                status_code=500,
+                content={"status": "error", "message": "Gemini API key is not configured properly in environment variables."}
+            )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        return JSONResponse(
+            status_code=500,
+            content={"status": "error", "message": f"Gemini API Error: {str(e)}"}
+        )
