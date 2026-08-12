@@ -8,3 +8,4 @@ pillow
 numpy
 pydantic
 google-genai
+python-dotenv

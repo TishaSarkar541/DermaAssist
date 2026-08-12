@@ -1,17 +1,20 @@
 import os
 import io
-import base64
-from fastapi import FastAPI, UploadFile, File, HTTPException
+import traceback
+from fastapi import FastAPI, UploadFile, File
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from PIL import Image
+from dotenv import load_dotenv
 
-# Import model inference helper
+# Force loading of local .env file
+load_dotenv(override=True)
+
 from app.model import predict_lesion_image
 
-# Google GenAI SDK import setup
+# Google GenAI SDK import
 try:
     from google import genai
     HAS_GENAI = True
@@ -20,7 +23,6 @@ except ImportError:
 
 app = FastAPI(title="DermaAssist AI", version="1.1.0")
 
-# Enable CORS for frontend requests
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -29,7 +31,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Mount static files directory if present
 if os.path.exists("app/static"):
     app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
@@ -52,30 +53,45 @@ async def serve_index():
 @app.post("/predict")
 async def predict(file: UploadFile = File(...)):
     try:
-        # Read image bytes
         contents = await file.read()
         image = Image.open(io.BytesIO(contents)).convert("RGB")
         
-        # Perform model prediction
         predicted_class, confidence, probabilities = predict_lesion_image(image)
+        prob_dict = {str(k): float(v) for k, v in probabilities.items()}
         
-        # Return properly serialized JSON types
         return JSONResponse(status_code=200, content={
             "status": "success",
             "predicted_class": str(predicted_class),
+            "prediction": str(predicted_class),
             "confidence": float(confidence),
-            "probabilities": {str(k): float(v) for k, v in probabilities.items()}
+            "probabilities": prob_dict,
+            "class_probabilities": prob_dict,
+            "all_probabilities": prob_dict
         })
     except Exception as e:
         return JSONResponse(
-            status_code=500,
+            status_code=200,
             content={"status": "error", "message": f"Error processing image: {str(e)}"}
         )
 
 
 @app.post("/agent-consult")
 async def agent_consult(req: AgentConsultRequest):
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    raw_key = os.getenv("GEMINI_API_KEY", "").strip()
+
+    if not raw_key or raw_key == "YOUR_GEMINI_API_KEY":
+        msg = "GEMINI_API_KEY is not configured in environment variables."
+        return JSONResponse(status_code=200, content={
+            "status": "error", "message": msg, "clinical_summary": msg,
+            "summary": msg, "response": msg, "agent_synthesis": msg, "synthesis": msg
+        })
+
+    if not HAS_GENAI:
+        msg = "google-genai package is not installed."
+        return JSONResponse(status_code=200, content={
+            "status": "error", "message": msg, "clinical_summary": msg,
+            "summary": msg, "response": msg, "agent_synthesis": msg, "synthesis": msg
+        })
 
     prompt = f"""
     You are an expert AI Dermatology Clinical Assistant operating within an educational screening context.
@@ -86,34 +102,52 @@ async def agent_consult(req: AgentConsultRequest):
     - Patient Clinical Notes: {req.user_symptomatic_notes}
 
     Provide a highly specific, tailored 3-part medical screening synthesis:
-    1. **Overview**: Explain what {req.predicted_class} is in clear, patient-friendly terms.
-    2. **Clinical Correlation**: Directly connect the specific symptoms reported ('{req.user_symptomatic_notes}') to typical presentations of {req.predicted_class}.
-    3. **Tailored Next Actions**: Provide customized action steps based on the risk tier:
-       - If malignant/high-risk (e.g., Melanoma, Basal Cell Carcinoma): Emphasize urgent clinical evaluation.
-       - If pre-cancerous (e.g., Actinic Keratoses): Discuss field treatment options and monitoring.
-       - If benign/low-risk (e.g., Nevi, Vascular Lesions, Dermatofibroma): Suggest routine monitoring.
+    1. Overview: Explain what {req.predicted_class} is in clear, patient-friendly terms.
+    2. Clinical Correlation: Directly connect the specific symptoms reported ('{req.user_symptomatic_notes}') to typical presentations of {req.predicted_class}.
+    3. Tailored Next Actions: Provide customized action steps based on the risk tier.
 
     Keep the tone professional yet empathetic. Always include a brief reminder that this is an AI screening tool and not a formal medical diagnosis.
     """
 
     try:
-        if HAS_GENAI and api_key and api_key != "YOUR_GEMINI_API_KEY":
-            client = genai.Client(api_key=api_key)
-            response = client.models.generate_content(
-                model="gemini-flash-latest",
-                contents=prompt
-            )
+        client = genai.Client(api_key=raw_key)
+        
+        # Primary call using gemini-2.0-flash
+        response = client.models.generate_content(
+            model="gemini-3.5-flash",
+            contents=prompt
+        )
+
+        output_text = None
+        if hasattr(response, "text") and response.text:
+            output_text = str(response.text)
+        elif hasattr(response, "candidates") and response.candidates:
+            output_text = str(response.candidates[0].content.parts[0].text)
+
+        if output_text:
             return JSONResponse(status_code=200, content={
                 "status": "success",
-                "clinical_summary": str(response.text)
+                "clinical_summary": output_text,
+                "summary": output_text,
+                "response": output_text,
+                "agent_synthesis": output_text,
+                "synthesis": output_text,
+                "message": output_text
             })
         else:
-            return JSONResponse(
-                status_code=500,
-                content={"status": "error", "message": "Gemini API key is not configured properly in environment variables."}
-            )
+            msg = "Gemini API returned a response without valid text content."
+            return JSONResponse(status_code=200, content={
+                "status": "error", "message": msg, "clinical_summary": msg,
+                "summary": msg, "response": msg, "agent_synthesis": msg, "synthesis": msg
+            })
+
     except Exception as e:
-        return JSONResponse(
-            status_code=500,
-            content={"status": "error", "message": f"Gemini API Error: {str(e)}"}
-        )
+        error_details = traceback.format_exc()
+        print("--- GEMINI API EXCEPTION DETAILS ---")
+        print(error_details)
+        
+        msg = f"Gemini API Error: {str(e)}"
+        return JSONResponse(status_code=200, content={
+            "status": "error", "message": msg, "clinical_summary": msg,
+            "summary": msg, "response": msg, "agent_synthesis": msg, "synthesis": msg
+        })
