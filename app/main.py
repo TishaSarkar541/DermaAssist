@@ -12,7 +12,17 @@ from dotenv import load_dotenv
 # Force loading of local .env file
 load_dotenv(override=True)
 
-from app.model import predict_lesion_image
+# Flexible import handling for app.model to prevent Render deployment crashes
+try:
+    from app.model import predict_lesion_image
+except ImportError:
+    try:
+        from app.model import predict as predict_lesion_image
+    except ImportError:
+        try:
+            from app.model import predict_image as predict_lesion_image
+        except ImportError:
+            from app.model import predict_lesion as predict_lesion_image
 
 # Google GenAI SDK import
 try:
